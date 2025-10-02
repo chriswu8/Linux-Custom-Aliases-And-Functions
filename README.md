@@ -1,4 +1,4 @@
-# Linux-Aliases-Custom-Functions
+# Linux-Custom-Aliases-Functions
 
 # Custom Aliases
 alias c='clear'
