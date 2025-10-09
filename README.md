@@ -1,3 +1,5 @@
+export GREP_COLORS='mt=7'
+
 # Custom Aliases
 alias c='clear'
 alias h='history'
