@@ -213,15 +213,25 @@ table() {
   fi
 }
 
+
+#vvv############################################################vvv#
+
 # Sit–Stand Tracker
+#!/usr/bin/env bash
+
+# Sit–Stand Tracker Script
+# Tracks sitting and standing durations, provides reminders, and resets daily totals.
+
 sst() {
     local log_file="$HOME/.sitstand.log"
     local state_file="$HOME/.sitstand_state"
+    local last_reset_file="$HOME/.sitstand_last_reset"
     local now=$(date +%s)
+    local today=$(date '+%Y-%m-%d')
     local action="$1"
-    local sit_limit=$((25*60))   # 25 minutes sitting limit
+    local sit_limit=$((25*60))   # 25-minute sitting limit
 
-    # Helper to print big letters
+    # Print big letters (SITTING/STANDING)
     bigtext() {
         local word="$1"
         if [[ "$word" == "sit" || "$word" == "SIT" ]]; then
@@ -238,14 +248,32 @@ sst() {
         if [[ -f "$state_file" ]]; then
             local prev_state prev_time
             read prev_state prev_time < "$state_file"
-            local elapsed=$((now - prev_time))
-            echo "$prev_state $elapsed $(date '+%Y-%m-%d')" >> "$log_file"
+            if [[ -n "$prev_state" && -n "$prev_time" ]]; then
+                local elapsed=$((now - prev_time))
+                echo "$prev_state $elapsed $(date -d @$prev_time '+%Y-%m-%d')" >> "$log_file"
+            fi
+        fi
+    }
+
+    # Reset totals if a new day has started
+    reset_if_new_day() {
+        if [[ -f "$last_reset_file" ]]; then
+            local last_reset
+            read last_reset < "$last_reset_file"
+            if [[ "$last_reset" != "$today" ]]; then
+                echo "$today" > "$last_reset_file"
+                > "$log_file"
+                echo "stand $now" > "$state_file"  # Default reset to standing
+                echo "Daily totals reset for new day ($today)." >&2
+            fi
+        else
+            echo "$today" > "$last_reset_file"
+            echo "stand $now" > "$state_file"
         fi
     }
 
     # Compute total sitting time for today
     sit_total_today() {
-        local today=$(date '+%Y-%m-%d')
         local sit_total=0
         while read state secs day; do
             [[ "$day" == "$today" ]] || continue
@@ -264,7 +292,7 @@ sst() {
         echo $sit_total
     }
 
-    # Reminder logic for sitting
+    # Sitting reminder logic
     sit_reminder() {
         local elapsed=$1
         if (( elapsed < sit_limit )); then
@@ -277,13 +305,16 @@ sst() {
         fi
     }
 
+    # Ensure date rollover check before action
+    reset_if_new_day
+
     case "$action" in
         sit|stand)
             record_state
             echo "$action $now" > "$state_file"
             clear
-            bigtext "${action^^}"
-            echo "Started at: $(date -d @$now '+%H:%M:%S (in UTC)')"
+            bigtext "$action"
+            echo "Started at: $(TZ='America/Vancouver' date -d @$now '+%H:%M:%S (%Z)')"
             echo "Press Ctrl+C to stop displaying the timer (session still tracked)."
             while true; do
                 sleep 1
@@ -303,10 +334,15 @@ sst() {
         status)
             if [[ -f "$state_file" ]]; then
                 read curr_state start_time < "$state_file"
+                if [[ -z "$start_time" ]]; then
+                    echo "State file corrupted or empty. Resetting."
+                    echo "stand $now" > "$state_file"
+                    start_time=$now
+                fi
                 clear
-                bigtext "${curr_state^^}"
+                bigtext "$curr_state"
                 echo "Current mode: $curr_state"
-                echo "Started at: $(date -d @$start_time '+%H:%M:%S (in UTC)')"
+                echo "Started at: $(TZ='America/Vancouver' date -d @$start_time '+%H:%M:%S (%Z)')"
                 echo "Press Ctrl+C to exit status view."
                 while true; do
                     sleep 1
@@ -330,7 +366,6 @@ sst() {
             record_state
             local sit_total=0
             local stand_total=0
-            local today=$(date '+%Y-%m-%d')
             while read state secs day; do
                 [[ "$day" == "$today" ]] || continue
                 if [[ "$state" == "sit" ]]; then
@@ -339,15 +374,25 @@ sst() {
                     stand_total=$((stand_total + secs))
                 fi
             done < "$log_file"
-            echo "=== End of Day Report ($(date '+%Y-%m-%d')) ==="
+
+            echo "=== End of Day Report ($today) ==="
             echo "Total Sitting:  $(date -u -d @"$sit_total" +%H:%M:%S)"
             echo "Total Standing: $(date -u -d @"$stand_total" +%H:%M:%S)"
+
+            # Reset everything for new day
+            echo "$today" > "$last_reset_file"
+            > "$log_file"
+            echo "stand $now" > "$state_file"
+            echo "Daily totals and timers reset to 0."
             ;;
         *)
             echo "Usage: sst {sit|stand|status|eod}"
             ;;
     esac
 }
+
+sst "$@"
+#^^^############################################################^^^#
 
 ascii() {
   local start=32
